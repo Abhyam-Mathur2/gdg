@@ -1,42 +1,489 @@
+import io
+import uuid
+import datetime
 from typing import Dict
 from ..models.database import Detection, Asset, Organization
+
+try:
+    from reportlab.lib.pagesizes import letter
+    from reportlab.lib.units import inch
+    from reportlab.lib import colors
+    from reportlab.platypus import (
+        SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable, Image as RLImage
+    )
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_JUSTIFY
+    REPORTLAB_AVAILABLE = True
+except ImportError:
+    REPORTLAB_AVAILABLE = False
+
 
 class EnforcementService:
     @staticmethod
     def generate_dmca_letter(detection: Detection) -> str:
+        """Generate a fully formatted DMCA takedown notice."""
         asset = detection.asset
-        org = asset.organization
-        
-        letter = f"""
-DMCA Copyright Infringement Notice
+        org = asset.organization if asset else None
+        org_name = org.name if org else "SportShield Protected Organization"
+        asset_name = asset.file_name if asset else "Unknown Asset"
+        asset_url = asset.image_url if asset else "N/A"
+        phash_val = asset.phash if asset else "N/A"
+        dhash_val = asset.dhash if asset else "N/A"
+        ahash_val = asset.ahash if asset else "N/A"
 
-Date: {detection.detected_at.strftime('%Y-%m-%d')}
+        detected_date = detection.detected_at.strftime('%B %d, %Y') if detection.detected_at else datetime.datetime.utcnow().strftime('%B %d, %Y')
+        uploaded_date = asset.uploaded_at.strftime('%B %d, %Y') if asset and asset.uploaded_at else "N/A"
+        case_ref = f"SS-{detection.id[:8].upper()}"
 
-To: {detection.platform.capitalize()} Legal Department
+        letter_text = f"""DMCA COPYRIGHT INFRINGEMENT NOTIFICATION
+Pursuant to 17 U.S.C. § 512(c)(3)
 
-Subject: Copyright Infringement Notification
+Date: {detected_date}
+Case Reference: {case_ref}
 
-Dear Legal Department,
+To: {detection.platform.capitalize() if detection.platform else 'Platform'} Trust & Safety / Legal Department
 
-I am writing on behalf of {org.name}, the exclusive owner of certain intellectual property rights for the content described below.
+RE: Notice of Copyright Infringement — Request for Immediate Removal
 
-Original Content: {asset.file_name}
-Original URL: {asset.image_url}
+Dear Sir/Madam,
 
-Infringing Content:
-URL: {detection.match_url}
-Platform: {detection.platform}
-Match Similarity: {detection.similarity_score * 100:.2f}%
+I, the undersigned, am writing on behalf of {org_name} ("the Copyright Owner"), the exclusive owner of certain intellectual property rights pertaining to the sports media content described below.
 
-We have a good faith belief that the use of the material in the manner complained of is not authorized by the copyright owner, its agent, or the law.
+I have a good faith belief that the use of the copyrighted material described below is not authorized by the copyright owner, its agent, or the law (e.g., as a fair use).
 
-The information in this notification is accurate, and under penalty of perjury, I am authorized to act on behalf of the owner of an exclusive right that is allegedly infringed.
+═══════════════════════════════════════════════
+SECTION 1: IDENTIFICATION OF INFRINGING MATERIAL
+═══════════════════════════════════════════════
 
-Sincerely,
+Infringing URL: {detection.match_url}
+Platform: {detection.platform.capitalize() if detection.platform else 'Unknown'}
+Date First Detected: {detected_date}
 
-SportShield AI Enforcement Team
-On behalf of {org.name}
+═══════════════════════════════════════════════
+SECTION 2: IDENTIFICATION OF ORIGINAL WORK
+═══════════════════════════════════════════════
+
+Original Content Title: {asset_name}
+Original Upload Date: {uploaded_date}
+Original Location: Protected under SportShield AI Digital Rights Management
+
+═══════════════════════════════════════════════
+SECTION 3: DIGITAL FINGERPRINT EVIDENCE
+═══════════════════════════════════════════════
+
+The following forensic fingerprint analysis was performed using SportShield AI's proprietary perceptual hashing technology:
+
+  • Perceptual Hash (pHash): {phash_val}
+  • Difference Hash (dHash): {dhash_val}
+  • Average Hash (aHash): {ahash_val}
+  • Similarity Score: {detection.similarity_score * 100:.2f}%
+  • Match Classification: {detection.match_type or 'Pending Classification'}
+
+This level of similarity constitutes clear evidence that the infringing material is a derivative or direct copy of the original protected content.
+
+═══════════════════════════════════════════════
+SECTION 4: LEGAL DECLARATION
+═══════════════════════════════════════════════
+
+Under the Digital Millennium Copyright Act (17 U.S.C. § 512), I hereby state:
+
+1. I am authorized to act on behalf of the owner of the exclusive copyright that is allegedly being infringed.
+
+2. I have a good faith belief that the use of the material in the manner complained of is not authorized by the copyright owner, its agent, or the law.
+
+3. The information in this notification is accurate and, under penalty of perjury, I am the copyright owner or authorized to act on behalf of the owner of an exclusive right that is allegedly infringed.
+
+4. I request that the infringing material be expeditiously removed or access to it be disabled in accordance with 17 U.S.C. § 512(c)(1)(C).
+
+═══════════════════════════════════════════════
+SECTION 5: CONTACT INFORMATION
+═══════════════════════════════════════════════
+
+Organization: {org_name}
+Authorized Representative: SportShield AI Enforcement Division
+Email: legal@sportshield.ai
+Phone: +1 (555) 000-0000
+
+═══════════════════════════════════════════════
+
+Digital Signature: ___________________________
+Name: Authorized Representative, {org_name}
+Date: {detected_date}
+
+This notice is sent pursuant to the safe harbor provisions of the Digital Millennium Copyright Act, 17 U.S.C. § 512(c), and requests immediate removal of the infringing content identified above.
+
+--- Generated by SportShield AI | Case Ref: {case_ref} ---
 """
-        return letter
+        return letter_text
+
+    @staticmethod
+    def generate_dmca_pdf(detection: Detection) -> bytes:
+        """Generate a professional DMCA takedown notice as a PDF using reportlab."""
+        if not REPORTLAB_AVAILABLE:
+            return b""
+
+        asset = detection.asset
+        org = asset.organization if asset else None
+        org_name = org.name if org else "SportShield Protected Organization"
+        asset_name = asset.file_name if asset else "Unknown Asset"
+        phash_val = asset.phash if asset else "N/A"
+        dhash_val = asset.dhash if asset else "N/A"
+        ahash_val = asset.ahash if asset else "N/A"
+
+        detected_date = detection.detected_at.strftime('%B %d, %Y') if detection.detected_at else datetime.datetime.utcnow().strftime('%B %d, %Y')
+        uploaded_date = asset.uploaded_at.strftime('%B %d, %Y') if asset and asset.uploaded_at else "N/A"
+        case_ref = f"SS-{detection.id[:8].upper()}"
+
+        buffer = io.BytesIO()
+        doc = SimpleDocTemplate(
+            buffer,
+            pagesize=letter,
+            rightMargin=72,
+            leftMargin=72,
+            topMargin=72,
+            bottomMargin=72
+        )
+
+        styles = getSampleStyleSheet()
+
+        # Custom styles
+        title_style = ParagraphStyle(
+            'CustomTitle',
+            parent=styles['Title'],
+            fontSize=20,
+            textColor=colors.HexColor('#1e40af'),
+            spaceAfter=6,
+            alignment=TA_CENTER
+        )
+
+        subtitle_style = ParagraphStyle(
+            'Subtitle',
+            parent=styles['Normal'],
+            fontSize=10,
+            textColor=colors.grey,
+            alignment=TA_CENTER,
+            spaceAfter=20
+        )
+
+        section_style = ParagraphStyle(
+            'Section',
+            parent=styles['Heading2'],
+            fontSize=12,
+            textColor=colors.HexColor('#1e3a5f'),
+            spaceBefore=16,
+            spaceAfter=8
+        )
+
+        body_style = ParagraphStyle(
+            'BodyText2',
+            parent=styles['Normal'],
+            fontSize=10,
+            leading=14,
+            alignment=TA_JUSTIFY,
+            spaceAfter=8
+        )
+
+        story = []
+
+        # Header
+        story.append(Paragraph("DMCA TAKEDOWN NOTICE", title_style))
+        story.append(Paragraph(f"Pursuant to 17 U.S.C. § 512(c)(3) | Case Ref: {case_ref}", subtitle_style))
+        story.append(HRFlowable(width="100%", thickness=2, color=colors.HexColor('#1e40af')))
+        story.append(Spacer(1, 12))
+
+        # Date and recipient
+        story.append(Paragraph(f"<b>Date:</b> {detected_date}", body_style))
+        platform_name = detection.platform.capitalize() if detection.platform else "Platform"
+        story.append(Paragraph(f"<b>To:</b> {platform_name} Trust & Safety / Legal Department", body_style))
+        story.append(Spacer(1, 12))
+
+        # Section 1: Identified Infringement
+        story.append(Paragraph("1. IDENTIFICATION OF INFRINGING MATERIAL", section_style))
+        infringement_data = [
+            ["Infringing URL:", detection.match_url or "N/A"],
+            ["Platform:", platform_name],
+            ["Date Detected:", detected_date],
+        ]
+        t = Table(infringement_data, colWidths=[1.8 * inch, 4.5 * inch])
+        t.setStyle(TableStyle([
+            ('FONTSIZE', (0, 0), (-1, -1), 10),
+            ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+        ]))
+        story.append(t)
+        story.append(Spacer(1, 8))
+
+        # Section 2: Original Work
+        story.append(Paragraph("2. ORIGINAL WORK DETAILS", section_style))
+        original_data = [
+            ["Content Title:", asset_name],
+            ["Upload Date:", uploaded_date],
+            ["Owner:", org_name],
+        ]
+        t2 = Table(original_data, colWidths=[1.8 * inch, 4.5 * inch])
+        t2.setStyle(TableStyle([
+            ('FONTSIZE', (0, 0), (-1, -1), 10),
+            ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+        ]))
+        story.append(t2)
+        story.append(Spacer(1, 8))
+
+        # Section 3: Fingerprint Evidence
+        story.append(Paragraph("3. DIGITAL FINGERPRINT EVIDENCE", section_style))
+
+        score_pct = detection.similarity_score * 100
+
+        evidence_data = [
+            ["Perceptual Hash (pHash):", phash_val],
+            ["Difference Hash (dHash):", dhash_val],
+            ["Average Hash (aHash):", ahash_val],
+            ["Similarity Score:", f"{score_pct:.2f}%"],
+            ["Match Classification:", detection.match_type or "Pending"],
+        ]
+        t3 = Table(evidence_data, colWidths=[2.2 * inch, 4.1 * inch])
+        t3.setStyle(TableStyle([
+            ('FONTSIZE', (0, 0), (-1, -1), 10),
+            ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+            ('TEXTCOLOR', (1, 3), (1, 3), colors.HexColor('#dc2626') if score_pct >= 85 else colors.HexColor('#ea580c')),
+        ]))
+        story.append(t3)
+        story.append(Spacer(1, 6))
+
+        # Visual similarity bar
+        bar_width = 4.5 * inch
+        filled_width = bar_width * (score_pct / 100)
+        bar_data = [["", ""]]
+        bar_table = Table(bar_data, colWidths=[filled_width, bar_width - filled_width])
+        bar_color = colors.HexColor('#dc2626') if score_pct >= 85 else colors.HexColor('#ea580c')
+        bar_table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (0, 0), bar_color),
+            ('BACKGROUND', (1, 0), (1, 0), colors.HexColor('#e2e8f0')),
+            ('LINEBELOW', (0, 0), (-1, 0), 0, colors.white),
+            ('TOPPADDING', (0, 0), (-1, -1), 4),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+        ]))
+        story.append(Paragraph(f"<b>Similarity Score Visual:</b>", body_style))
+        story.append(bar_table)
+        story.append(Spacer(1, 12))
+
+        # Section 4: Legal Declaration
+        story.append(Paragraph("4. LEGAL DECLARATION", section_style))
+        story.append(Paragraph(
+            "I, the undersigned, state under penalty of perjury that I am authorized to act on behalf of "
+            f"{org_name}, the owner of the exclusive copyright allegedly infringed. I have a good faith belief "
+            "that the use of the material described above is not authorized by the copyright owner, its agent, "
+            "or the law. The information in this notification is accurate.",
+            body_style
+        ))
+        story.append(Paragraph(
+            "This notice is sent pursuant to the safe harbor provisions of the Digital Millennium Copyright Act, "
+            "17 U.S.C. § 512(c), and requests immediate removal of the infringing content identified above.",
+            body_style
+        ))
+        story.append(Spacer(1, 20))
+
+        # Signature
+        story.append(Paragraph("_________________________________", body_style))
+        story.append(Paragraph(f"Authorized Representative, {org_name}", body_style))
+        story.append(Paragraph(f"Date: {detected_date}", body_style))
+
+        story.append(Spacer(1, 20))
+        story.append(HRFlowable(width="100%", thickness=1, color=colors.grey))
+        story.append(Spacer(1, 6))
+
+        footer_style = ParagraphStyle(
+            'Footer',
+            parent=styles['Normal'],
+            fontSize=8,
+            textColor=colors.grey,
+            alignment=TA_CENTER
+        )
+        story.append(Paragraph(
+            f"Generated by SportShield AI Digital Rights Management System | Case Reference: {case_ref}",
+            footer_style
+        ))
+
+        doc.build(story)
+        return buffer.getvalue()
+
+    @staticmethod
+    def generate_phash_visual(phash_hex: str) -> bytes:
+        """Render pHash bits as an 8×8 pixel art grid using Pillow."""
+        if not phash_hex:
+            return None
+        
+        try:
+            from PIL import Image, ImageDraw
+            # Convert hex to bits
+            hash_int = int(phash_hex, 16)
+            bits = bin(hash_int)[2:].zfill(64)
+            
+            # Create 8x8 image, scale up to 128x128
+            size = 8
+            scale = 16
+            img = Image.new('RGB', (size * scale, size * scale), color=(240, 240, 240))
+            draw = ImageDraw.Draw(img)
+            
+            for i in range(64):
+                x = i % 8
+                y = i // 8
+                if bits[i] == '1':
+                    color = (30, 64, 175) # Blue-700
+                    draw.rectangle(
+                        [x * scale, y * scale, (x + 1) * scale - 1, (y + 1) * scale - 1],
+                        fill=color
+                    )
+            
+            buffer = io.BytesIO()
+            img.save(buffer, format="PNG")
+            return buffer.getvalue()
+        except Exception:
+            return None
+
+    @staticmethod
+    def generate_certificate_pdf(asset, org_name: str) -> bytes:
+        """Generate a PDF certificate of originality for an asset."""
+        if not REPORTLAB_AVAILABLE:
+            return b""
+
+        buffer = io.BytesIO()
+        doc = SimpleDocTemplate(
+            buffer,
+            pagesize=letter,
+            rightMargin=72,
+            leftMargin=72,
+            topMargin=72,
+            bottomMargin=72
+        )
+
+        styles = getSampleStyleSheet()
+
+        title_style = ParagraphStyle(
+            'CertTitle',
+            parent=styles['Title'],
+            fontSize=24,
+            textColor=colors.HexColor('#059669'),
+            spaceAfter=6,
+            alignment=TA_CENTER
+        )
+
+        subtitle_style = ParagraphStyle(
+            'CertSubtitle',
+            parent=styles['Normal'],
+            fontSize=12,
+            textColor=colors.grey,
+            alignment=TA_CENTER,
+            spaceAfter=30
+        )
+
+        body_style = ParagraphStyle(
+            'CertBody',
+            parent=styles['Normal'],
+            fontSize=11,
+            leading=16,
+            alignment=TA_CENTER,
+            spaceAfter=10
+        )
+
+        section_style = ParagraphStyle(
+            'CertSection',
+            parent=styles['Heading2'],
+            fontSize=13,
+            textColor=colors.HexColor('#1e3a5f'),
+            spaceBefore=20,
+            spaceAfter=10,
+            alignment=TA_CENTER
+        )
+
+        story = []
+
+        story.append(Spacer(1, 30))
+        story.append(Paragraph("CERTIFICATE OF DIGITAL ORIGINALITY", title_style))
+        story.append(Paragraph("SportShield AI Content Protection Platform", subtitle_style))
+        story.append(HRFlowable(width="100%", thickness=2, color=colors.HexColor('#059669')))
+        story.append(Spacer(1, 20))
+
+        story.append(Paragraph("This certifies that the following digital content has been registered and fingerprinted:", body_style))
+        story.append(Spacer(1, 10))
+
+        # Asset details
+        story.append(Paragraph("REGISTERED CONTENT", section_style))
+        uploaded_date = asset.uploaded_at.strftime('%B %d, %Y') if asset.uploaded_at else "N/A"
+        details = [
+            ["Organization:", org_name],
+            ["Asset Name:", asset.file_name],
+            ["Registration Date:", uploaded_date],
+            ["Asset ID:", asset.id],
+        ]
+        t = Table(details, colWidths=[2 * inch, 4 * inch])
+        t.setStyle(TableStyle([
+            ('FONTSIZE', (0, 0), (-1, -1), 11),
+            ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
+            ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+        ]))
+        story.append(t)
+
+        # Hash values
+        story.append(Paragraph("DIGITAL FINGERPRINTS", section_style))
+        
+        phash_visual = EnforcementService.generate_phash_visual(asset.phash)
+        if phash_visual:
+            img_buffer = io.BytesIO(phash_visual)
+            rl_img = RLImage(img_buffer, width=1.5*inch, height=1.5*inch)
+            story.append(rl_img)
+            story.append(Paragraph("Visual Fingerprint Grid (pHash)", body_style))
+            story.append(Spacer(1, 10))
+
+        hashes = [
+            ["Perceptual Hash (pHash):", asset.phash or "N/A"],
+            ["Difference Hash (dHash):", asset.dhash or "N/A"],
+            ["Average Hash (aHash):", asset.ahash or "N/A"],
+            ["SIFT Keypoints:", str(asset.sift_keypoints_count or 0)],
+        ]
+        t2 = Table(hashes, colWidths=[2.5 * inch, 3.5 * inch])
+        t2.setStyle(TableStyle([
+            ('FONTSIZE', (0, 0), (-1, -1), 10),
+            ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
+            ('FONTNAME', (1, 0), (1, -1), 'Courier'),
+            ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+        ]))
+        story.append(t2)
+
+        story.append(Spacer(1, 30))
+        story.append(HRFlowable(width="100%", thickness=1, color=colors.grey))
+        story.append(Spacer(1, 10))
+
+        footer_style = ParagraphStyle(
+            'CertFooter',
+            parent=styles['Normal'],
+            fontSize=9,
+            textColor=colors.HexColor('#059669'),
+            alignment=TA_CENTER
+        )
+        story.append(Paragraph(
+            "This content is registered and protected under SportShield AI Digital Rights Management.",
+            footer_style
+        ))
+
+        cert_id_style = ParagraphStyle(
+            'CertId',
+            parent=styles['Normal'],
+            fontSize=8,
+            textColor=colors.grey,
+            alignment=TA_CENTER
+        )
+        story.append(Spacer(1, 6))
+        story.append(Paragraph(f"Certificate ID: CERT-{asset.id[:8].upper()}", cert_id_style))
+
+        doc.build(story)
+        return buffer.getvalue()
+
 
 enforcement_service = EnforcementService()
